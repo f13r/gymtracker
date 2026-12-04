@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, Link } from '@tanstack/react-router'
 import { Dumbbell, Clock, Zap, CheckCircle2, Circle, Loader2 } from 'lucide-react'
 import { useState, useEffect, useMemo } from 'react'
@@ -19,6 +19,10 @@ import { useSessionVolume } from '@/hooks/useSessionVolume'
 import { dateLocale } from '@/lib/date-locale'
 import { cn, formatElapsed, formatSessionDuration } from '@/lib/utils'
 import { useActing } from '@/stores/acting.store'
+
+function combineLastDoneSets(results: { data: WorkoutSet[] | undefined }[]): WorkoutSet[] {
+  return results.flatMap(r => r.data ?? [])
+}
 
 function getGreetingKey() {
   const h = new Date().getHours()
@@ -236,6 +240,18 @@ function WorkoutHub({ sessionId }: { sessionId: string }) {
     }))
   }, [template, session, exerciseNameMap, t])
 
+  // "Beat last time" compares each Exercise against its own last-done occurrence
+  // (any Template), same as the logger's summary bar and the history page — not
+  // against the previous Session of this Template.
+  const lastDoneSets = useQueries({
+    queries: exercises.map(ex => ({
+      queryKey: queryKeys.exerciseLastSets(ex.id),
+      queryFn: () => exercisesApi.getLastSets(ex.id),
+      staleTime: 60_000,
+    })),
+    combine: combineLastDoneSets,
+  })
+
   const supersetMeta = useMemo(() => buildSupersetMeta(exercises.map(e => e.supersetGroup)), [exercises])
 
   // The resume target shown as "current" in the overview: the first Exercise
@@ -260,10 +276,10 @@ function WorkoutHub({ sessionId }: { sessionId: string }) {
       ex => ex.loggedSets.length > 0 && ex.loggedSets.every((s: WorkoutSet) => s.done),
     ).length
 
-    const exceededExercises = computeExceededExercises(exercises, prevSets)
+    const exceededExercises = computeExceededExercises(exercises, lastDoneSets)
 
     return { currentVolume, prevVolume, completedCount, exceededExercises }
-  }, [sessionPrevVolume, prevSessionDataSets, exercises, currentVolume])
+  }, [sessionPrevVolume, prevSessionDataSets, exercises, currentVolume, lastDoneSets])
 
   useEffect(() => {
     if (!session?.startedAt) {
